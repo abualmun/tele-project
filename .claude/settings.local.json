@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls /home/abualmun/shigoto/anas-project/*.h)",
+      "Bash(grep -h \"#include\" /home/abualmun/shigoto/anas-project/*.c)",
+      "Bash(make clean:*)",
+      "Bash(make)",
+      "Bash(echo \"Exit: $?\")",
+      "Bash(make run:*)"
+    ]
+  }
+}
