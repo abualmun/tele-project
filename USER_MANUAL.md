@@ -175,6 +175,8 @@ This compiles and runs `tests/test_rlc.c`, which exercises segmentation, reassem
 
 The visualizer provides a browser-based, step-by-step view of a single packet travelling through the stack. It is a supplementary tool — not required to run the main simulator.
 
+For a video walkthrough of the visualizer, see: https://youtu.be/rRVqEk-QWZc
+
 ### Starting the Visualizer
 
 Make sure the binary is built first (`make`), then:
