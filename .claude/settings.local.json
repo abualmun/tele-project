@@ -6,7 +6,8 @@
       "Bash(make clean:*)",
       "Bash(make)",
       "Bash(echo \"Exit: $?\")",
-      "Bash(make run:*)"
+      "Bash(make run:*)",
+      "Bash(./build/5g_l2_stack)"
     ]
   }
 }

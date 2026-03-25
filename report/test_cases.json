@@ -1,0 +1,55 @@
+{
+  "description": "5G NR Layer 2 Protocol Stack – Performance Profiling Configuration",
+  "binary": "build/5g_l2_stack",
+  "runs_per_case": 150,
+  "test_cases": [
+    {
+      "name":          "64 B",
+      "label":         "64 B",
+      "payload_bytes": 64,
+      "description":   "Minimum-size payload (DNS query / TCP ACK)"
+    },
+    {
+      "name":          "128 B",
+      "label":         "128 B",
+      "payload_bytes": 128,
+      "description":   "Small control / signalling message"
+    },
+    {
+      "name":          "256 B",
+      "label":         "256 B",
+      "payload_bytes": 256,
+      "description":   "IoT / sensor data burst"
+    },
+    {
+      "name":          "512 B",
+      "label":         "512 B",
+      "payload_bytes": 512,
+      "description":   "VoIP frame / gaming packet"
+    },
+    {
+      "name":          "1 KB",
+      "label":         "1 KB",
+      "payload_bytes": 1024,
+      "description":   "Typical HTTP/2 segment"
+    },
+    {
+      "name":          "2 KB",
+      "label":         "2 KB",
+      "payload_bytes": 2048,
+      "description":   "File-transfer chunk"
+    },
+    {
+      "name":          "4 KB",
+      "label":         "4 KB",
+      "payload_bytes": 4096,
+      "description":   "Large data burst (e.g. video)"
+    },
+    {
+      "name":          "8 KB",
+      "label":         "8 KB",
+      "payload_bytes": 8192,
+      "description":   "Near-jumbo Ethernet frame"
+    }
+  ]
+}

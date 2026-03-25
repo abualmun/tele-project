@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>5G NR L2 Stack Visualizer</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #080c18;
+  color: #c8d8f0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Top bar ─────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  background: #0d1526;
+  border-bottom: 1px solid #1e3050;
+  flex-wrap: wrap;
+}
+header h1 { font-size: 1.05rem; font-weight: 600; color: #7dd3fc; letter-spacing:.04em; flex:1; }
+header h1 span { color: #38bdf8; }
+.controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.controls label { font-size:.82rem; color:#7094b8; }
+select, button {
+  padding: 6px 13px; border-radius: 6px; border: 1px solid #1e3a5f;
+  background: #0f1e35; color: #c8d8f0; font-size:.85rem; cursor: pointer;
+}
+button#sendBtn { background:#0369a1; border-color:#0284c7; color:#fff; font-weight:600; transition:background .15s; }
+button#sendBtn:hover:not(:disabled) { background:#0284c7; }
+button#sendBtn:disabled { opacity:.45; cursor:not-allowed; }
+#status-badge {
+  font-size:.78rem; padding:4px 10px; border-radius:20px;
+  background:#1e3050; color:#7094b8; white-space:nowrap;
+}
+#status-badge.running { background:#0c2f5a; color:#38bdf8; }
+#status-badge.ok      { background:#042f1a; color:#4ade80; }
+#status-badge.err     { background:#2d0b0b; color:#f87171; }
+
+/* ── Main layout ─────────────────────────────────────── */
+main { display:flex; flex:1; overflow:hidden; }
+
+/* ── Stack diagram ───────────────────────────────────── */
+#diagram {
+  flex:1; display:flex; flex-direction:column; align-items:center;
+  padding: 20px 12px 16px; overflow-y:auto;
+}
+.col-labels {
+  display:grid; grid-template-columns:1fr 80px 1fr;
+  width:100%; max-width:680px; margin-bottom:8px;
+  text-align:center; font-size:.72rem; font-weight:700;
+  letter-spacing:.08em; text-transform:uppercase; color:#3d6a9f;
+}
+.col-labels .ul-label { color:#22d3ee; }
+.col-labels .dl-label { color:#a78bfa; }
+
+.stack-row {
+  display:grid; grid-template-columns:1fr 80px 1fr;
+  width:100%; max-width:680px; align-items:start;
+}
+.arrow-row {
+  display:grid; grid-template-columns:1fr 80px 1fr;
+  width:100%; max-width:680px; height:24px; align-items:center;
+}
+.arrow-ul, .arrow-dl { display:flex; justify-content:center; }
+.arrow-line {
+  width:2px; height:24px; background:#1e3a5f;
+  border-radius:1px; transition:background .3s;
+}
+.arrow-line.active  { background:#0ea5e9; box-shadow:0 0 6px #0ea5e9; }
+.arrow-line.done-ul { background:#0ea5e9; }
+.arrow-line.done-dl { background:#8b5cf6; }
+
+/* loopback */
+.loopback-row { width:100%; max-width:680px; display:flex; justify-content:center; margin:4px 0; }
+.loopback-box {
+  display:flex; align-items:center; gap:10px; padding:8px 22px;
+  border:1px solid #1e3a5f; border-radius:8px; background:#0d1a2e;
+  font-size:.8rem; color:#4a7faa; font-weight:600; letter-spacing:.05em;
+  transition:all .3s;
+}
+.loopback-box .lb-arrow { font-size:1.1rem; color:#1e3a5f; transition:color .3s; }
+.loopback-box.active { border-color:#0ea5e9; background:#0c2844; color:#38bdf8; box-shadow:0 0 18px #0ea5e940; }
+.loopback-box.active .lb-arrow { color:#38bdf8; }
+.loopback-box.done  { border-color:#7c3aed; background:#120b24; color:#a78bfa; }
+.loopback-box.done .lb-arrow  { color:#a78bfa; }
+
+/* ── Layer card ──────────────────────────────────────── */
+.layer-card {
+  margin:0 5px; padding:9px 12px; border:1px solid #1a2f4a;
+  border-radius:8px; background:#0d1526; min-height:68px;
+  display:flex; flex-direction:column; gap:2px;
+  transition:all .25s; position:relative; overflow:hidden;
+}
+.layer-card::before {
+  content:''; position:absolute; inset:0; opacity:0;
+  background:radial-gradient(circle at 50% 0%,#0ea5e920 0%,transparent 70%);
+  transition:opacity .3s;
+}
+.layer-card.dl::before { background:radial-gradient(circle at 50% 0%,#7c3aed20 0%,transparent 70%); }
+
+.lc-name  { font-size:.82rem; font-weight:700; color:#5b8ab5; letter-spacing:.03em; }
+.lc-desc  { font-size:.69rem; color:#2d4f6e; line-height:1.3; }
+.lc-flow  { font-size:.74rem; color:#3d6a9f; margin-top:3px; min-height:13px; transition:color .2s; font-variant-numeric:tabular-nums; }
+.lc-tags  { display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; min-height:0; }
+
+/* card states */
+.layer-card.active { border-color:#0284c7; background:#091e38; box-shadow:0 0 20px #0284c730,0 0 1px #0ea5e9; }
+.layer-card.active::before { opacity:1; }
+.layer-card.active .lc-name { color:#38bdf8; }
+.layer-card.active .lc-flow { color:#7dd3fc; }
+
+.layer-card.done-ul { border-color:#0369a125; background:#081828; }
+.layer-card.done-ul .lc-name { color:#0ea5e9; }
+.layer-card.done-ul .lc-flow { color:#0ea5e9bb; }
+
+.layer-card.done-dl { border-color:#6d28d920; background:#0d0820; }
+.layer-card.done-dl .lc-name { color:#a78bfa; }
+.layer-card.done-dl .lc-flow { color:#a78bfabb; }
+
+.layer-card.verified { border-color:#15803d40; background:#041410; }
+.layer-card.verified .lc-name { color:#4ade80; }
+.layer-card.verified .lc-flow { color:#4ade80bb; }
+
+@keyframes pulse-ring {
+  0%   { box-shadow:0 0 0 0 #0ea5e960; }
+  70%  { box-shadow:0 0 0 8px #0ea5e900; }
+  100% { box-shadow:0 0 0 0 #0ea5e900; }
+}
+.layer-card.active { animation:pulse-ring 1.1s infinite; }
+
+/* ── Tags / chips ────────────────────────────────────── */
+.tag {
+  font-size:.66rem; padding:2px 6px; border-radius:10px;
+  font-weight:600; white-space:nowrap; line-height:1.4;
+}
+.t-time  { background:#0c2040; color:#7dd3fc; }
+.t-bytes { background:#0a2510; color:#4ade80; }
+.t-proto { background:#1a0e30; color:#c4b5fd; }
+.t-info  { background:#1e1505; color:#fcd34d; }
+.t-ok    { background:#042510; color:#34d399; }
+.t-err   { background:#200a0a; color:#f87171; }
+.t-seg   { background:#1a1000; color:#fb923c; }
+.t-pdu   { background:#0d0e20; color:#818cf8; font-family:monospace; }
+.t-mid   { background:#0d0a20; color:#6366f1; }
+
+/* ── RLC segment bar ─────────────────────────────────── */
+.seg-bar {
+  display:flex; flex-wrap:wrap; gap:3px;
+  margin-top:5px; width:100%;
+}
+.seg-block {
+  display:flex; flex-direction:column; align-items:center;
+  padding:3px 5px; border-radius:4px; border:1px solid;
+  font-size:.6rem; line-height:1.3; font-family:monospace;
+  min-width:36px;
+}
+.seg-block.si-complete { border-color:#0ea5e960; background:#071828; color:#38bdf8; }
+.seg-block.si-first    { border-color:#f59e0b80; background:#150e00; color:#fbbf24; }
+.seg-block.si-middle   { border-color:#6366f160; background:#0d0e20; color:#818cf8; }
+.seg-block.si-last     { border-color:#10b98160; background:#041510; color:#34d399; }
+.seg-block .sb-size    { font-weight:700; font-size:.66rem; }
+.seg-block .sb-label   { font-size:.58rem; opacity:.8; }
+.seg-block .sb-so      { font-size:.56rem; opacity:.6; }
+
+/* ── Sidebar ─────────────────────────────────────────── */
+#sidebar { width:290px; background:#0b1221; border-left:1px solid #1a2f4a; display:flex; flex-direction:column; overflow:hidden; }
+.sidebar-section { border-bottom:1px solid #141e30; padding:12px 14px; }
+.sidebar-section h3 { font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:#3d6a9f; margin-bottom:8px; }
+
+/* timing bars */
+.timing-row { display:flex; align-items:center; gap:7px; margin-bottom:6px; }
+.timing-label { width:62px; font-size:.73rem; color:#5b8ab5; flex-shrink:0; }
+.timing-bar-wrap { flex:1; height:9px; background:#101e30; border-radius:5px; overflow:hidden; }
+.timing-bar { height:100%; border-radius:5px; width:0; transition:width .6s ease; }
+.timing-bar.ip   { background:#3b82f6; }
+.timing-bar.pdcp { background:#8b5cf6; }
+.timing-bar.rlc  { background:#f59e0b; }
+.timing-bar.mac  { background:#10b981; }
+.timing-val { width:54px; font-size:.71rem; color:#3d6a9f; text-align:right; flex-shrink:0; }
+
+#total-time { font-size:1.4rem; font-weight:700; color:#38bdf8; text-align:center; padding:10px 0 4px; }
+#total-time span { font-size:.73rem; color:#3d6a9f; }
+
+/* log */
+#log-panel { flex:1; overflow:hidden; display:flex; flex-direction:column; }
+#log { flex:1; overflow-y:auto; font-size:.71rem; font-family:'Courier New',monospace; line-height:1.55; padding:2px 0; }
+#log::-webkit-scrollbar { width:3px; }
+#log::-webkit-scrollbar-thumb { background:#1e3050; border-radius:2px; }
+.log-entry { padding:1px 0; }
+.log-entry.start { color:#4a7faa; }
+.log-entry.done  { color:#5b8ab5; }
+.log-entry.ok    { color:#4ade80; font-weight:600; }
+.log-entry.err   { color:#f87171; }
+.log-entry.info  { color:#2d4f6e; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>5G NR <span>L2 Stack</span> Visualizer</h1>
+  <div class="controls">
+    <label for="sizeSelect">Payload size</label>
+    <select id="sizeSelect">
+      <option value="64">64 B</option>
+      <option value="256">256 B</option>
+      <option value="512">512 B</option>
+      <option value="1024" selected>1 024 B</option>
+      <option value="2048">2 048 B</option>
+      <option value="4096">4 096 B</option>
+      <option value="8192">8 192 B  ← try RLC segmentation</option>
+    </select>
+    <button id="sendBtn">&#9654; Send Packet</button>
+    <span id="status-badge">Idle</span>
+  </div>
+</header>
+
+<main>
+  <div id="diagram">
+    <div class="col-labels">
+      <div class="ul-label">▲ Uplink</div>
+      <div></div>
+      <div class="dl-label">▼ Downlink</div>
+    </div>
+
+    <!-- Row 1 -->
+    <div class="stack-row">
+      <div class="layer-card ul" id="card-ip-gen">
+        <div class="lc-name">IP Generator</div>
+        <div class="lc-desc">Build IPv4 + UDP header + payload</div>
+        <div class="lc-flow" id="flow-ip-gen">—</div>
+        <div class="lc-tags" id="tags-ip-gen"></div>
+      </div>
+      <div></div>
+      <div class="layer-card dl" id="card-verify">
+        <div class="lc-name">Verify</div>
+        <div class="lc-desc">Output must match original input exactly</div>
+        <div class="lc-flow" id="flow-verify">—</div>
+        <div class="lc-tags" id="tags-verify"></div>
+      </div>
+    </div>
+
+    <div class="arrow-row">
+      <div class="arrow-ul"><div class="arrow-line" id="arr-ul-1"></div></div>
+      <div></div>
+      <div class="arrow-dl"><div class="arrow-line" id="arr-dl-1"></div></div>
+    </div>
+
+    <!-- Row 2 -->
+    <div class="stack-row">
+      <div class="layer-card ul" id="card-pdcp-tx">
+        <div class="lc-name">PDCP TX</div>
+        <div class="lc-desc">Add header · cipher · integrity</div>
+        <div class="lc-flow" id="flow-pdcp-tx">—</div>
+        <div class="lc-tags" id="tags-pdcp-tx"></div>
+      </div>
+      <div></div>
+      <div class="layer-card dl" id="card-pdcp-rx">
+        <div class="lc-name">PDCP RX</div>
+        <div class="lc-desc">Strip header · decipher · verify integrity</div>
+        <div class="lc-flow" id="flow-pdcp-rx">—</div>
+        <div class="lc-tags" id="tags-pdcp-rx"></div>
+      </div>
+    </div>
+
+    <div class="arrow-row">
+      <div class="arrow-ul"><div class="arrow-line" id="arr-ul-2"></div></div>
+      <div></div>
+      <div class="arrow-dl"><div class="arrow-line" id="arr-dl-2"></div></div>
+    </div>
+
+    <!-- Row 3 -->
+    <div class="stack-row">
+      <div class="layer-card ul" id="card-rlc-tx">
+        <div class="lc-name">RLC TX</div>
+        <div class="lc-desc">Segment SDU into PDUs if needed</div>
+        <div class="lc-flow" id="flow-rlc-tx">—</div>
+        <div class="lc-tags" id="tags-rlc-tx"></div>
+        <div class="seg-bar" id="segs-rlc-tx"></div>
+      </div>
+      <div></div>
+      <div class="layer-card dl" id="card-rlc-rx">
+        <div class="lc-name">RLC RX</div>
+        <div class="lc-desc">Reassemble PDUs back into SDU</div>
+        <div class="lc-flow" id="flow-rlc-rx">—</div>
+        <div class="lc-tags" id="tags-rlc-rx"></div>
+        <div class="seg-bar" id="segs-rlc-rx"></div>
+      </div>
+    </div>
+
+    <div class="arrow-row">
+      <div class="arrow-ul"><div class="arrow-line" id="arr-ul-3"></div></div>
+      <div></div>
+      <div class="arrow-dl"><div class="arrow-line" id="arr-dl-3"></div></div>
+    </div>
+
+    <!-- Row 4 -->
+    <div class="stack-row">
+      <div class="layer-card ul" id="card-mac-tx">
+        <div class="lc-name">MAC TX</div>
+        <div class="lc-desc">Multiplex PDUs into Transport Block</div>
+        <div class="lc-flow" id="flow-mac-tx">—</div>
+        <div class="lc-tags" id="tags-mac-tx"></div>
+      </div>
+      <div></div>
+      <div class="layer-card dl" id="card-mac-rx">
+        <div class="lc-name">MAC RX</div>
+        <div class="lc-desc">Demultiplex Transport Block → PDUs</div>
+        <div class="lc-flow" id="flow-mac-rx">—</div>
+        <div class="lc-tags" id="tags-mac-rx"></div>
+      </div>
+    </div>
+
+    <div class="arrow-row">
+      <div class="arrow-ul"><div class="arrow-line" id="arr-ul-4"></div></div>
+      <div></div>
+      <div class="arrow-dl"><div class="arrow-line" id="arr-dl-4"></div></div>
+    </div>
+
+    <!-- Loopback -->
+    <div class="loopback-row">
+      <div class="loopback-box" id="loopback-box">
+        <span class="lb-arrow">←</span>
+        <span id="loopback-label">LOOPBACK</span>
+        <span class="lb-arrow">→</span>
+      </div>
+    </div>
+  </div><!-- #diagram -->
+
+  <!-- ── Sidebar ──────────────────────────────────────── -->
+  <div id="sidebar">
+    <div class="sidebar-section">
+      <h3>Layer Timing</h3>
+      <div id="total-time">— <span>µs total</span></div>
+      <div class="timing-row">
+        <div class="timing-label">IP Gen</div>
+        <div class="timing-bar-wrap"><div class="timing-bar ip"   id="bar-ip"></div></div>
+        <div class="timing-val" id="val-ip">—</div>
+      </div>
+      <div class="timing-row">
+        <div class="timing-label">PDCP</div>
+        <div class="timing-bar-wrap"><div class="timing-bar pdcp" id="bar-pdcp"></div></div>
+        <div class="timing-val" id="val-pdcp">—</div>
+      </div>
+      <div class="timing-row">
+        <div class="timing-label">RLC</div>
+        <div class="timing-bar-wrap"><div class="timing-bar rlc"  id="bar-rlc"></div></div>
+        <div class="timing-val" id="val-rlc">—</div>
+      </div>
+      <div class="timing-row">
+        <div class="timing-label">MAC</div>
+        <div class="timing-bar-wrap"><div class="timing-bar mac"  id="bar-mac"></div></div>
+        <div class="timing-val" id="val-mac">—</div>
+      </div>
+    </div>
+
+    <div class="sidebar-section" id="log-panel">
+      <h3>Event Log</h3>
+      <div id="log"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ── Card / info element mapping ───────────────────────
+const CARD_MAP = {
+  1: { card:"card-ip-gen",  flow:"flow-ip-gen",  tags:"tags-ip-gen",  segs:null,         done:"done-ul" },
+  2: { card:"card-pdcp-tx", flow:"flow-pdcp-tx", tags:"tags-pdcp-tx", segs:null,         done:"done-ul" },
+  3: { card:"card-rlc-tx",  flow:"flow-rlc-tx",  tags:"tags-rlc-tx",  segs:"segs-rlc-tx",done:"done-ul" },
+  4: { card:"card-mac-tx",  flow:"flow-mac-tx",  tags:"tags-mac-tx",  segs:null,         done:"done-ul" },
+  6: { card:"card-mac-rx",  flow:"flow-mac-rx",  tags:"tags-mac-rx",  segs:null,         done:"done-dl" },
+  7: { card:"card-rlc-rx",  flow:"flow-rlc-rx",  tags:"tags-rlc-rx",  segs:"segs-rlc-rx",done:"done-dl" },
+  8: { card:"card-pdcp-rx", flow:"flow-pdcp-rx", tags:"tags-pdcp-rx", segs:null,         done:"done-dl" },
+  9: { card:"card-verify",  flow:"flow-verify",  tags:"tags-verify",  segs:null,         done:"verified"},
+};
+const ARR_UL = {1:"arr-ul-1",2:"arr-ul-2",3:"arr-ul-3",4:"arr-ul-4"};
+const ARR_DL = {6:"arr-dl-4",7:"arr-dl-3",8:"arr-dl-2",9:"arr-dl-1"};
+
+const timing = {ip:0, pdcp:0, rlc:0, mac:0};
+let ipOutputBytes = null;  // remembered from Step 1, reused for Step 9 verify label
+
+// ── Helpers ───────────────────────────────────────────
+function fmt(n) { return Number(n).toLocaleString(); }
+
+function tag(text, cls) {
+  const s = document.createElement("span");
+  s.className = "tag " + cls;
+  s.textContent = text;
+  return s;
+}
+
+function setTags(id, nodes) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = "";
+  nodes.forEach(n => el.appendChild(n));
+}
+
+function setSegs(id, segs) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = "";
+  if (!segs || segs.length === 0) return;
+
+  const SI_CLS   = {0:"si-complete", 1:"si-first", 2:"si-last", 3:"si-middle"};
+  const SI_SHORT = {0:"Full", 1:"First", 2:"Last", 3:"Mid"};
+
+  segs.forEach((s, i) => {
+    const blk = document.createElement("div");
+    blk.className = "seg-block " + (SI_CLS[s.si] || "si-middle");
+    blk.innerHTML =
+      `<span class="sb-size">${fmt(s.len)}B</span>` +
+      `<span class="sb-label">${SI_SHORT[s.si] || "?"}</span>` +
+      (s.so > 0 ? `<span class="sb-so">@${fmt(s.so)}</span>` : "");
+    el.appendChild(blk);
+  });
+}
+
+function lightArrow(id, cls) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add(cls);
+}
+
+function setCardActive(cardId) {
+  const el = document.getElementById(cardId);
+  if (el) { el.classList.remove("done-ul","done-dl","verified"); el.classList.add("active"); }
+}
+
+function setCardDone(cardId, doneClass) {
+  const el = document.getElementById(cardId);
+  if (el) { el.classList.remove("active"); el.classList.add(doneClass); }
+}
+
+function updateBars(tot) {
+  const max = Math.max(tot, 0.001);
+  [["ip","ip"],["pdcp","pdcp"],["rlc","rlc"],["mac","mac"]].forEach(([k,c])=>{
+    const pct = (timing[k]/max*100).toFixed(1);
+    document.getElementById("bar-"+c).style.width = pct+"%";
+    document.getElementById("val-"+c).textContent = timing[k]>0 ? timing[k].toFixed(2)+" µs" : "—";
+  });
+}
+
+function log(text, cls) {
+  const el = document.getElementById("log");
+  const d = document.createElement("div");
+  d.className = "log-entry "+cls;
+  d.textContent = text;
+  el.appendChild(d);
+  el.scrollTop = el.scrollHeight;
+}
+
+function setStatus(text, cls) {
+  const b = document.getElementById("status-badge");
+  b.textContent = text;
+  b.className = cls || "";
+}
+
+// ── Build the rich tags and flow text for each step ───
+function applyStepDone(ev) {
+  const n    = ev.step;
+  const r    = ev.rich || {};
+  const tags = [];
+  const m    = CARD_MAP[n];
+  if (!m) return;
+
+  let flowText = ev.msg || "";
+
+  // ── Per-step detail logic ──────────────────────────
+  if (n === 1) {
+    // IP Generator
+    const pin  = r.payload_in  || "?";
+    const pout = r.bytes_out   || ev.bytes || "?";
+    const hdr  = r.hdr_added;
+    ipOutputBytes = pout;   // save for verify step
+    flowText = `${fmt(pin)} B payload  →  ${fmt(pout)} B packet`;
+    if (hdr) tags.push(tag(`+${hdr} B (IPv4 20B + UDP 8B)`, "t-info"));
+    if (ev.time_us) tags.push(tag(`${ev.time_us.toFixed(2)} µs`, "t-time"));
+  }
+
+  else if (n === 2) {
+    // PDCP TX
+    const out = r.bytes_out || ev.bytes || "?";
+    const sn  = r.sn;
+    flowText = `→ ${fmt(out)} B`;
+    if (sn !== undefined) tags.push(tag(`SN: ${sn}`, "t-proto"));
+    tags.push(tag("+6 B PDCP header", "t-info"));
+    tags.push(tag("cipher: NULL", "t-info"));
+    tags.push(tag("integrity: NULL", "t-info"));
+    if (ev.time_us) tags.push(tag(`${ev.time_us.toFixed(2)} µs`, "t-time"));
+  }
+
+  else if (n === 3) {
+    // RLC TX — the showpiece
+    const pdus = r.pdus || [];
+    const np   = pdus.length;
+    if (np === 1 && pdus[0].si === 0) {
+      flowText = `${fmt(pdus[0].len)} B → 1 PDU  (no segmentation)`;
+      tags.push(tag("SN: "+pdus[0].sn, "t-proto"));
+      tags.push(tag("SI: Complete", "t-ok"));
+      tags.push(tag(`${fmt(pdus[0].len)} B`, "t-bytes"));
+    } else if (np > 1) {
+      const total = pdus.reduce((a,p) => a+p.len, 0);
+      flowText = `${fmt(total)} B  →  ${np} PDUs`;
+      tags.push(tag(`${np} segments`, "t-seg"));
+      tags.push(tag("SN: "+pdus[0].sn, "t-proto"));
+      const maxPDU = Math.max(...pdus.map(p=>p.len));
+      tags.push(tag(`max PDU: ${fmt(maxPDU)} B`, "t-info"));
+    } else {
+      flowText = ev.msg;
+    }
+    if (ev.time_us) tags.push(tag(`${ev.time_us.toFixed(2)} µs`, "t-time"));
+    // segment bar
+    if (m.segs) setSegs(m.segs, pdus);
+  }
+
+  else if (n === 4) {
+    // MAC TX
+    const tb  = r.tb_size;
+    const pad = r.padding;
+    const np  = r.pdu_count || ev.pdus || 1;
+    const util = tb ? ((tb-pad)/tb*100).toFixed(0) : null;
+    flowText = `TB: ${tb ? fmt(tb) : "?"} B`;
+    if (r.lcid !== undefined) tags.push(tag(`LCID: ${r.lcid} (DTCH)`, "t-proto"));
+    tags.push(tag(`${np} PDU${np>1?"s":""}`, "t-bytes"));
+    if (pad !== undefined) tags.push(tag(`${fmt(pad)} B padding`, "t-info"));
+    if (util) tags.push(tag(`utilization: ${util}%`, util>50?"t-ok":"t-seg"));
+    if (ev.time_us) tags.push(tag(`${ev.time_us.toFixed(2)} µs`, "t-time"));
+  }
+
+  else if (n === 6) {
+    // MAC RX
+    const ext = r.extracted || [];
+    const np  = r.pdu_count || ev.pdus || ext.length || "?";
+    flowText = `${np} PDU${np>1?"s":""} extracted`;
+    if (r.lcid !== undefined) tags.push(tag(`LCID: ${r.lcid}`, "t-proto"));
+    if (ext.length > 0) tags.push(tag(`each: ${fmt(ext[0].len)} B`, "t-bytes"));
+    if (ev.time_us) tags.push(tag(`${ev.time_us.toFixed(2)} µs`, "t-time"));
+  }
+
+  else if (n === 7) {
+    // RLC RX
+    const segs = r.segs || [];
+    const sn   = r.sdu_sn;
+    const len  = r.sdu_len;
+    if (segs.length === 1 && segs[0].si === 0) {
+      flowText = `${fmt(len||segs[0].len)} B  ←  1 PDU reassembled`;
+      tags.push(tag("SI: Complete", "t-ok"));
+    } else if (segs.length > 1) {
+      flowText = `${segs.length} PDUs  →  ${fmt(len||"?")} B SDU`;
+      tags.push(tag(`${segs.length} segs merged`, "t-seg"));
+    } else {
+      flowText = ev.msg;
+    }
+    if (sn !== undefined) tags.push(tag(`SDU SN: ${sn}`, "t-proto"));
+    if (len) tags.push(tag(`${fmt(len)} B`, "t-bytes"));
+    // show segment bar for RLC RX too
+    if (m.segs && segs.length > 1) setSegs(m.segs, segs);
+  }
+
+  else if (n === 8) {
+    // PDCP RX
+    const pl  = r.payload_len;
+    const sn  = r.sn;
+    const ok  = r.integrity === "OK";
+    flowText = `${fmt(pl||"?")} B  (−6 B header stripped)`;
+    if (sn !== undefined) tags.push(tag(`SN: ${sn}`, "t-proto"));
+    if (pl) tags.push(tag(`${fmt(pl)} B`, "t-bytes"));
+    tags.push(tag(`integrity: ${r.integrity||"?"}`, ok?"t-ok":"t-err"));
+    tags.push(tag("decipher: NULL", "t-info"));
+    if (ev.time_us) tags.push(tag(`${ev.time_us.toFixed(2)} µs`, "t-time"));
+  }
+
+  else if (n === 9) {
+    // Verify — use bytes from Step 1 since DONE msg has no count
+    const vb = r.verified_bytes || ipOutputBytes;
+    flowText = `✓ ${fmt(vb||"?")} B — bitwise match`;
+    tags.push(tag(`${fmt(vb||"?")} B out = in`, "t-ok"));
+    tags.push(tag("✓ PASSED", "t-ok"));
+  }
+
+  // Write to card
+  const flowEl = document.getElementById(m.flow);
+  if (flowEl) flowEl.textContent = flowText;
+  setTags(m.tags, tags);
+  setCardDone(m.card, m.done);
+}
+
+// ── Reset everything ──────────────────────────────────
+function resetAll() {
+  document.querySelectorAll(".layer-card").forEach(c => {
+    c.className = c.className.replace(/\b(active|done-ul|done-dl|verified)\b/g,"").trim();
+  });
+  document.querySelectorAll(".lc-flow").forEach(i => i.textContent="—");
+  document.querySelectorAll(".lc-tags").forEach(i => i.innerHTML="");
+  document.querySelectorAll(".seg-bar").forEach(i => i.innerHTML="");
+  document.querySelectorAll(".arrow-line").forEach(a => a.className="arrow-line");
+  const lb = document.getElementById("loopback-box");
+  lb.className = "loopback-box";
+  document.getElementById("loopback-label").textContent = "LOOPBACK";
+  timing.ip=timing.pdcp=timing.rlc=timing.mac=0; ipOutputBytes=null;
+  updateBars(0);
+  document.getElementById("total-time").innerHTML='— <span>µs total</span>';
+}
+
+// ── Main event handler ────────────────────────────────
+document.getElementById("sendBtn").addEventListener("click", () => {
+  const size = document.getElementById("sizeSelect").value;
+  const btn  = document.getElementById("sendBtn");
+  resetAll();
+  btn.disabled = true;
+  setStatus("Running…", "running");
+  document.getElementById("log").innerHTML = "";
+  log(`Sending ${Number(size).toLocaleString()}-byte payload through the L2 stack…`, "info");
+
+  const es = new EventSource(`/run?size=${size}`);
+
+  es.onmessage = e => {
+    const ev = JSON.parse(e.data);
+
+    if (ev.type === "step_start") {
+      const n = ev.step;
+      log(`▶ ${ev.meta.label||"Step "+n}: ${ev.msg}`, "start");
+      if (n === 5) {
+        document.getElementById("loopback-box").classList.add("active");
+        lightArrow("arr-ul-4", "active");
+      } else {
+        const m = CARD_MAP[n];
+        if (m) setCardActive(m.card);
+        if (ARR_UL[n]) lightArrow(ARR_UL[n], "active");
+        if (ARR_DL[n]) lightArrow(ARR_DL[n], "active");
+      }
+    }
+
+    else if (ev.type === "step_done") {
+      const n = ev.step;
+      log(`✔ ${ev.meta.label||"Step "+n}: ${ev.msg}`, "done");
+
+      if (n === 5) {
+        const lb = document.getElementById("loopback-box");
+        lb.classList.remove("active"); lb.classList.add("done");
+        const r = ev.rich || {};
+        if (r.tb_size) document.getElementById("loopback-label").textContent =
+          `TB #${r.tb_num||1} — ${Number(r.tb_size).toLocaleString()} B`;
+        lightArrow("arr-ul-4","done-ul");
+        lightArrow("arr-dl-4","done-dl");
+      } else {
+        applyStepDone(ev);
+        if (ARR_UL[n]) lightArrow(ARR_UL[n],"done-ul");
+        if (ARR_DL[n]) lightArrow(ARR_DL[n],"done-dl");
+
+        // Accumulate timing
+        if (n===1 && ev.time_us)  timing.ip   += ev.time_us;
+        if (n===2 && ev.time_us)  timing.pdcp  += ev.time_us;
+        if (n===8 && ev.time_us)  timing.pdcp  += ev.time_us;
+        if (n===3 && ev.time_us)  timing.rlc   += ev.time_us;
+        if (n===4 && ev.time_us)  timing.mac   += ev.time_us;
+        if (n===6 && ev.time_us)  timing.mac   += ev.time_us;
+
+        const tot = timing.ip+timing.pdcp+timing.rlc+timing.mac;
+        updateBars(tot);
+        if (tot>0) document.getElementById("total-time").innerHTML =
+          `${tot.toFixed(2)} <span>µs total</span>`;
+      }
+    }
+
+    else if (ev.type === "ok") {
+      log(`✅ Verification PASSED — ${Number(ev.bytes).toLocaleString()} B round-trip OK`, "ok");
+      setStatus("✓ Success", "ok");
+    }
+    else if (ev.type === "error") {
+      log("❌ Error: "+ev.msg, "err");
+      setStatus("Error","err");
+    }
+    else if (ev.type === "done") {
+      es.close(); btn.disabled = false;
+      if (document.getElementById("status-badge").className !== "ok") setStatus("Idle","");
+    }
+  };
+
+  es.onerror = () => {
+    log("Connection error — is the server running?","err");
+    setStatus("Error","err");
+    es.close(); btn.disabled = false;
+  };
+});
+</script>
+</body>
+</html>

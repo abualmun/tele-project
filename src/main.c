@@ -16,6 +16,7 @@
 #include "stack.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 /* Packet sizes to test (bytes of IP payload) */
 static const uint16_t TEST_SIZES[] = { 64, 256, 512, 1024, 4096, 8192 };
@@ -23,11 +24,35 @@ static const uint16_t TEST_SIZES[] = { 64, 256, 512, 1024, 4096, 8192 };
 
 #define RUNS_PER_SIZE  100   /* average over N runs for stable timing */
 
-int main(void)
+int main(int argc, char* argv[])
 {
     printf("=========================================\n");
     printf("  5G NR Layer 2 Stack  —  UE Simulator\n");
     printf("=========================================\n\n");
+
+    /* ---- Single-run visualizer mode: ./5g_l2_stack <bytes> --- */
+    if (argc == 2) {
+        int sz = atoi(argv[1]);
+        if (sz < 1 || sz > 8400) {
+            fprintf(stderr, "Payload size must be 1–8400 bytes\n");
+            return 1;
+        }
+        IPGenConfig vi_cfg = {
+            .src_ip = 0xC0A80101, .dst_ip = 0xC0A80102,
+            .src_port = 5000, .dst_port = 5001,
+            .payload_size = (uint16_t)sz, .bearer_id = 1
+        };
+        PDCPConfig vp_cfg = {
+            .bearer_id = 1, .cipher_algo = PDCP_CIPHER_NULL,
+            .integ_algo = PDCP_INTEG_NULL, .sn_size = 12,
+            .cipher_key = {0}, .integ_key = {0}
+        };
+        StackContext vc;
+        if (stack_init(&vc, &vi_cfg, &vp_cfg, 50000) != 0) return 1;
+        if (stack_run_once(&vc) == 0) stack_print_profile(&vc);
+        stack_destroy(&vc);
+        return 0;
+    }
 
     /* ---- Default configs -------------------------------- */
 

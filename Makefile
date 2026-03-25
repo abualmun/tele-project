@@ -22,4 +22,12 @@ test_rlc: build
 clean:
 	rm -rf build
 
-.PHONY: all run test_rlc clean
+report: build/5g_l2_stack
+	python3 report/collect_data.py
+	python3 report/generate_diagrams.py
+
+report-quick: build/5g_l2_stack
+	python3 report/collect_data.py --quick
+	python3 report/generate_diagrams.py
+
+.PHONY: all run test_rlc clean report report-quick

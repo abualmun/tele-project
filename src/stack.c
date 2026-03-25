@@ -81,15 +81,21 @@ int stack_run_once(StackContext* ctx)
     double t0, t1;
     int    ret;
 
+    printf("[Stack] --- UPLINK ---\n");
+
     /* ===== UPLINK ===================================== */
 
     /* 1. IP: generate one dummy packet */
+    printf("[Stack] Step 1: Generating IP packet (%u-byte payload)...\n",
+           ctx->ip_config.payload_size);
     t0 = now_us();
     Packet* ul_ip = packet_alloc(DIR_UPLINK, ctx->ip_config.bearer_id);
     ret = ip_generate_packet(ul_ip, &ctx->ip_config);
     if (ret != 0) { packet_free(ul_ip); return -1; }
     t1 = now_us();
     ctx->t_ip_us += (t1 - t0);
+    printf("[Stack] Step 1 DONE: IP packet ready, %u bytes (%.2f µs)\n",
+           ul_ip->length, t1 - t0);
 
     /* Save original payload for verification at the end */
     uint8_t  orig_payload[MAX_PACKET_SIZE];
@@ -97,21 +103,28 @@ int stack_run_once(StackContext* ctx)
     memcpy(orig_payload, packet_data(ul_ip), orig_len);
 
     /* 2. PDCP TX */
+    printf("[Stack] Step 2: PDCP TX — adding header, cipher, integrity...\n");
     t0 = now_us();
     ret = pdcp_tx_process(&ctx->pdcp, ul_ip);
     if (ret != 0) { packet_free(ul_ip); return -1; }
     t1 = now_us();
     ctx->t_pdcp_us += (t1 - t0);
+    printf("[Stack] Step 2 DONE: PDCP TX complete, %u bytes (%.2f µs)\n",
+           ul_ip->length, t1 - t0);
 
     /* 3. RLC TX: may produce multiple PDUs */
+    printf("[Stack] Step 3: RLC TX — segmenting into PDUs...\n");
     t0 = now_us();
     Packet* rlc_pdus[64];
     int num_pdus = rlc_tx_process(&ctx->rlc, ul_ip, rlc_pdus, 64);
     if (num_pdus <= 0) { packet_free(ul_ip); return -1; }
     t1 = now_us();
     ctx->t_rlc_us += (t1 - t0);
+    printf("[Stack] Step 3 DONE: RLC TX produced %d PDU(s) (%.2f µs)\n",
+           num_pdus, t1 - t0);
 
     /* 4. MAC TX: multiplex into transport block */
+    printf("[Stack] Step 4: MAC TX — multiplexing PDUs into transport block...\n");
     t0 = now_us();
     TransportBlock ul_tb;
     ret = mac_tx_build_transport_block(&ctx->mac,
@@ -120,16 +133,24 @@ int stack_run_once(StackContext* ctx)
     if (ret < 0) goto cleanup_ul;
     t1 = now_us();
     ctx->t_mac_us += (t1 - t0);
+    printf("[Stack] Step 4 DONE: MAC TX transport block built (%.2f µs)\n",
+           t1 - t0);
 
     /* 5. Loopback: UL TB → DL TB */
+    printf("[Stack] Step 5: Loopback — sending UL transport block to DL...\n");
     loopback_push(&ctx->loopback, &ul_tb);
+    printf("[Stack] Step 5 DONE: Transport block is now in the loopback queue\n");
+
+    printf("[Stack] --- DOWNLINK ---\n");
 
     /* ===== DOWNLINK =================================== */
 
     TransportBlock dl_tb;
     if (loopback_pop(&ctx->loopback, &dl_tb) != 0) goto cleanup_ul;
+    printf("[Stack] Transport block popped from loopback queue\n");
 
     /* 6. MAC RX: demultiplex */
+    printf("[Stack] Step 6: MAC RX — demultiplexing transport block...\n");
     t0 = now_us();
     Packet* dl_pdus[64];
     int     dl_count = 0;
@@ -137,8 +158,12 @@ int stack_run_once(StackContext* ctx)
                                         dl_pdus, 64, &dl_count);
     if (ret < 0) goto cleanup_ul;
     ctx->t_mac_us += (now_us() - t0);
+    printf("[Stack] Step 6 DONE: MAC RX extracted %d PDU(s) (%.2f µs)\n",
+           dl_count, now_us() - t0);
 
     /* 7. RLC RX: reassemble (may need multiple PDUs) */
+    printf("[Stack] Step 7: RLC RX — reassembling SDU from %d PDU(s)...\n",
+           dl_count);
     t0 = now_us();
     Packet* dl_sdu = packet_alloc(DIR_DOWNLINK, ctx->ip_config.bearer_id);
     int complete = 0;
@@ -152,14 +177,18 @@ int stack_run_once(StackContext* ctx)
         fprintf(stderr, "[Stack] RLC RX: SDU not complete\n");
         goto cleanup_dl;
     }
+    printf("[Stack] Step 7 DONE: RLC RX reassembled %u bytes\n", dl_sdu->length);
 
     /* 8. PDCP RX: decrypt and verify */
+    printf("[Stack] Step 8: PDCP RX — stripping header, decipher, check integrity...\n");
     t0 = now_us();
     ret = pdcp_rx_process(&ctx->pdcp, dl_sdu);
     ctx->t_pdcp_us += (now_us() - t0);
     if (ret != 0) { goto cleanup_dl; }
+    printf("[Stack] Step 8 DONE: PDCP RX complete, %u bytes\n", dl_sdu->length);
 
     /* 9. Verify: output packet must match original IP packet */
+    printf("[Stack] Step 9: Verifying output matches original input...\n");
     if (dl_sdu->length != orig_len ||
         memcmp(packet_data(dl_sdu), orig_payload, orig_len) != 0) {
         fprintf(stderr, "[Stack] VERIFICATION FAILED: "
@@ -167,6 +196,7 @@ int stack_run_once(StackContext* ctx)
         goto cleanup_dl;
     }
 
+    printf("[Stack] Step 9 DONE: VERIFICATION PASSED\n");
     printf("[Stack] Round trip OK: %u bytes verified\n", orig_len);
     ctx->t_total_us = ctx->t_ip_us + ctx->t_pdcp_us
                     + ctx->t_rlc_us + ctx->t_mac_us;
